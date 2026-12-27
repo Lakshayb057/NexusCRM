@@ -2,6 +2,10 @@ process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-super-strong-jwt-secret-key-at-least-32-chars';
 process.env.FRONTEND_URL = 'http://localhost:5173';
 delete process.env.REDIS_URL;
+delete process.env.SMTP_GMAIL;
+delete process.env.SMTP_APP_PASSWORD;
+delete process.env.SMTP_USER;
+delete process.env.SMTP_PASS;
 delete process.env.BREVO_USER;
 delete process.env.BREVO_PASS;
 

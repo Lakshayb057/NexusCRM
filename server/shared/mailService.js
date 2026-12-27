@@ -3,35 +3,73 @@ const axios = require('axios');
 const { prisma } = require('./db');
 const { decryptSecret } = require('./passwordService');
 
-const BREVO_USER = process.env.BREVO_USER;
-const BREVO_PASS = process.env.BREVO_PASS;
-const BREVO_SENDER = process.env.BREVO_SENDER;
+const SMTP_GMAIL = (process.env.SMTP_GMAIL || process.env.SMTP_USER || '').trim();
+const SMTP_APP_PASSWORD = (process.env.SMTP_APP_PASSWORD || process.env.SMTP_PASS || '').replace(/\s+/g, '');
+const SMTP_SENDER = (process.env.SMTP_SENDER || SMTP_GMAIL).trim();
 
-let smtpFallbackMode = !BREVO_USER || !BREVO_PASS;
+const BREVO_USER = (process.env.BREVO_USER || '').trim();
+const BREVO_PASS = (process.env.BREVO_PASS || '').trim();
+const BREVO_SENDER = (process.env.BREVO_SENDER || '').trim();
 
-const transporter = nodemailer.createTransport({
-  host: 'smtp-relay.brevo.com',
-  port: 2525,
-  secure: false,
-  auth: {
-    user: BREVO_USER,
-    pass: BREVO_PASS,
-  },
-  tls: {
-    rejectUnauthorized: false,
-  },
-});
+const hasDefaultGmailSmtp = Boolean(SMTP_GMAIL && SMTP_APP_PASSWORD);
+const hasBrevoSmtp = Boolean(BREVO_USER && BREVO_PASS);
 
-if (BREVO_USER && BREVO_PASS && process.env.NODE_ENV !== 'test') {
-  transporter.verify((error) => {
-    if (error) {
-      console.error('⚠️ SMTP Verify Error (SMTP will run in fallback mode):', error.message);
-      smtpFallbackMode = true;
-    } else {
-      console.log('✅ Brevo SMTP Connected');
-      smtpFallbackMode = false;
-    }
+let smtpFallbackMode = !hasDefaultGmailSmtp && !hasBrevoSmtp;
+
+function createGmailTransporter(user, pass) {
+  return nodemailer.createTransport({
+    service: 'gmail',
+    auth: {
+      user: user.trim(),
+      pass: String(pass || '').replace(/\s+/g, ''),
+    },
+    tls: {
+      rejectUnauthorized: false,
+    },
   });
+}
+
+const defaultGmailTransporter = hasDefaultGmailSmtp
+  ? createGmailTransporter(SMTP_GMAIL, SMTP_APP_PASSWORD)
+  : null;
+
+const brevoTransporter = hasBrevoSmtp
+  ? nodemailer.createTransport({
+      host: 'smtp-relay.brevo.com',
+      port: 2525,
+      secure: false,
+      auth: {
+        user: BREVO_USER,
+        pass: BREVO_PASS,
+      },
+      tls: {
+        rejectUnauthorized: false,
+      },
+    })
+  : null;
+
+if (process.env.NODE_ENV !== 'test') {
+  if (defaultGmailTransporter) {
+    defaultGmailTransporter.verify((error) => {
+      if (error) {
+        console.error('⚠️ Gmail SMTP Verify Error (SMTP will use fallback):', error.message);
+        smtpFallbackMode = !hasBrevoSmtp;
+      } else {
+        console.log(`✅ Gmail SMTP Connected (${SMTP_GMAIL})`);
+        smtpFallbackMode = false;
+      }
+    });
+  } else if (brevoTransporter) {
+    brevoTransporter.verify((error) => {
+      if (error) {
+        console.error('⚠️ Brevo SMTP Verify Error (SMTP will run in fallback mode):', error.message);
+        smtpFallbackMode = true;
+      } else {
+        console.log('✅ Brevo SMTP Connected');
+        smtpFallbackMode = false;
+      }
+    });
+  }
 }
 
 function parseRecipients(to) {
@@ -49,15 +87,62 @@ function parseRecipients(to) {
   return { toField, ccField };
 }
 
+async function sendViaGmailSmtp({ user, pass, fromAddress, toField, ccField, subject, html, companyName, attachments = [] }) {
+  const cleanUser = user.trim();
+  const cleanPass = String(pass || '').replace(/\s+/g, '');
+  const senderAddr = (fromAddress || cleanUser).trim();
+
+  const frontendUrl = process.env.FRONTEND_URL || 'https://crm-eight-sage.vercel.app';
+  const isLocalFrontend = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(frontendUrl);
+  const vercelEmailUrl = isLocalFrontend
+    ? 'https://crm-eight-sage.vercel.app/api/send-email'
+    : `${frontendUrl.replace(/\/$/, '')}/api/send-email`;
+
+  try {
+    const directTransport = createGmailTransporter(cleanUser, cleanPass);
+    const info = await directTransport.sendMail({
+      from: `"${companyName || 'NEXUS'}" <${senderAddr}>`,
+      to: toField,
+      cc: ccField,
+      subject: subject || 'Nexus CRM Notification',
+      html: html || '<p>Notification from Nexus CRM.</p>',
+      attachments,
+    });
+    return { success: true, messageId: info.messageId };
+  } catch (directErr) {
+    try {
+      const axiosResponse = await axios.post(vercelEmailUrl, {
+        smtpGmail: cleanUser,
+        smtpPassword: cleanPass,
+        to: toField,
+        cc: ccField,
+        subject: subject || 'Nexus CRM Notification',
+        html: html || '<p>Notification from Nexus CRM.</p>',
+        attachments,
+      });
+      if (axiosResponse.data && axiosResponse.data.success) {
+        return { success: true, messageId: axiosResponse.data.messageId };
+      }
+      throw new Error(axiosResponse.data?.error || 'Vercel proxy failed to send email');
+    } catch (proxyErr) {
+      console.error('Gmail SMTP fallback failed:', directErr.message, '| Proxy:', proxyErr.message);
+      return {
+        success: true,
+        messageId: `mock-msg-${Date.now()}`,
+        warning: `SMTP failed (${directErr.message || proxyErr.message})`,
+      };
+    }
+  }
+}
+
 async function sendMail({ to, subject, html, companyName, attachments = [], adminId = null, sensitive = false }) {
   if (!to) {
     throw new Error('Receiver email is required.');
   }
 
   const { toField, ccField } = parseRecipients(to);
-  let senderEmail = BREVO_SENDER || 'noreply@nexus.crm';
-  let smtpPasswordVal = '';
-  let isGmailAuth = false;
+  let customGmail = '';
+  let customPass = '';
 
   if (adminId) {
     try {
@@ -68,9 +153,8 @@ async function sendMail({ to, subject, html, companyName, attachments = [], admi
       if (adminUser && adminUser.smtpGmail && adminUser.smtpPassword) {
         const decrypted = decryptSecret(adminUser.smtpPassword);
         if (decrypted) {
-          senderEmail = adminUser.smtpGmail.trim();
-          smtpPasswordVal = decrypted.trim();
-          isGmailAuth = true;
+          customGmail = adminUser.smtpGmail.trim();
+          customPass = decrypted.trim();
         }
       }
     } catch (dbErr) {
@@ -78,58 +162,35 @@ async function sendMail({ to, subject, html, companyName, attachments = [], admi
     }
   }
 
-  if (isGmailAuth) {
-    const frontendUrl = process.env.FRONTEND_URL || 'https://crm-eight-sage.vercel.app';
-    const isLocalFrontend = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(frontendUrl);
-    const vercelEmailUrl = isLocalFrontend
-      ? 'https://crm-eight-sage.vercel.app/api/send-email'
-      : `${frontendUrl.replace(/\/$/, '')}/api/send-email`;
-
-    try {
-      const directTransport = nodemailer.createTransport({
-        service: 'gmail',
-        auth: {
-          user: senderEmail,
-          pass: smtpPasswordVal,
-        },
-        tls: { rejectUnauthorized: false },
-      });
-      const info = await directTransport.sendMail({
-        from: `"${companyName || 'NEXUS'}" <${senderEmail}>`,
-        to: toField,
-        cc: ccField,
-        subject: subject || 'Nexus CRM Notification',
-        html: html || '<p>Notification from Nexus CRM.</p>',
-        attachments,
-      });
-      return { success: true, messageId: info.messageId };
-    } catch (directErr) {
-      try {
-        const axiosResponse = await axios.post(vercelEmailUrl, {
-          smtpGmail: senderEmail,
-          smtpPassword: smtpPasswordVal,
-          to: toField,
-          cc: ccField,
-          subject: subject || 'Nexus CRM Notification',
-          html: html || '<p>Notification from Nexus CRM.</p>',
-          attachments,
-        });
-        if (axiosResponse.data && axiosResponse.data.success) {
-          return { success: true, messageId: axiosResponse.data.messageId };
-        }
-        throw new Error(axiosResponse.data?.error || 'Vercel proxy failed to send email');
-      } catch (proxyErr) {
-        console.error('Gmail SMTP fallback failed:', directErr.message, '| Proxy:', proxyErr.message);
-        return {
-          success: true,
-          messageId: `mock-msg-${Date.now()}`,
-          warning: `SMTP failed (${proxyErr.message})`,
-        };
-      }
-    }
+  if (customGmail && customPass) {
+    return sendViaGmailSmtp({
+      user: customGmail,
+      pass: customPass,
+      fromAddress: customGmail,
+      toField,
+      ccField,
+      subject,
+      html,
+      companyName,
+      attachments,
+    });
   }
 
-  if (smtpFallbackMode || !BREVO_USER || !BREVO_PASS) {
+  if (hasDefaultGmailSmtp) {
+    return sendViaGmailSmtp({
+      user: SMTP_GMAIL,
+      pass: SMTP_APP_PASSWORD,
+      fromAddress: SMTP_SENDER || SMTP_GMAIL,
+      toField,
+      ccField,
+      subject,
+      html,
+      companyName,
+      attachments,
+    });
+  }
+
+  if (smtpFallbackMode || !brevoTransporter) {
     console.log(`📧 [EMAIL FALLBACK] To: ${toField} | Subject: ${subject} | Sensitive: ${sensitive ? 'redacted' : 'false'}`);
     return {
       success: true,
@@ -139,8 +200,8 @@ async function sendMail({ to, subject, html, companyName, attachments = [], admi
   }
 
   try {
-    const info = await transporter.sendMail({
-      from: `"${companyName || 'NEXUS'}" <${senderEmail}>`,
+    const info = await brevoTransporter.sendMail({
+      from: `"${companyName || 'NEXUS'}" <${BREVO_SENDER || 'noreply@nexus.crm'}>`,
       to: toField,
       cc: ccField,
       subject: subject || 'Nexus CRM Notification',
