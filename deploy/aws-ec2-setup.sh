@@ -26,9 +26,9 @@ if ! swapon --show | grep -q '/swapfile'; then
   grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
 fi
 
-echo "==> 2. Installing system packages (Node.js 20, Nginx, Certbot, PM2)..."
+echo "==> 2. Installing system packages (Node.js 20, build tools, Nginx, Certbot, PM2)..."
 sudo apt-get update -y
-sudo apt-get install -y curl git nginx certbot python3-certbot-nginx
+sudo apt-get install -y curl git build-essential python3 nginx certbot python3-certbot-nginx
 
 if ! command -v node >/dev/null 2>&1 || [[ "$(node -v | sed 's/v//' | cut -d. -f1)" -lt 20 ]]; then
   curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
