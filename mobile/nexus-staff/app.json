@@ -2,7 +2,7 @@
   "expo": {
     "name": "Nexus Staff",
     "slug": "nexus-staff",
-    "version": "1.0.9",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -14,7 +14,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.nexuscrm.staff",
-      "buildNumber": "13",
+      "buildNumber": "14",
       "infoPlist": {
         "NSCameraUsageDescription": "Capture payment receipts for AI OCR transaction verification.",
         "NSPhotoLibraryUsageDescription": "Select payment receipt screenshots for lead conversion."
@@ -22,7 +22,7 @@
     },
     "android": {
       "package": "com.nexuscrm.staff",
-      "versionCode": 13,
+      "versionCode": 14,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
