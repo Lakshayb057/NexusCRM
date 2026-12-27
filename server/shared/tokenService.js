@@ -88,9 +88,13 @@ function verifyAccessToken(token) {
 
 function getBaseCookieOptions() {
   const isProd = process.env.NODE_ENV === 'production';
+  const configuredSameSite = (process.env.COOKIE_SAME_SITE || '').trim().toLowerCase();
+  const sameSite = ['lax', 'strict', 'none'].includes(configuredSameSite)
+    ? configuredSameSite
+    : (isProd ? 'none' : 'lax');
   return {
     secure: isProd,
-    sameSite: isProd ? 'none' : 'lax',
+    sameSite,
     path: '/',
   };
 }

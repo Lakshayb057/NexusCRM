@@ -87,7 +87,7 @@ function parseRecipients(to) {
   return { toField, ccField };
 }
 
-async function sendViaGmailSmtp({ user, pass, fromAddress, toField, ccField, subject, html, companyName, attachments = [] }) {
+async function sendViaGmailSmtp({ user, pass, fromAddress, toField, ccField, subject, html, companyName, attachments = [], throwOnFailure = false }) {
   const cleanUser = user.trim();
   const cleanPass = String(pass || '').replace(/\s+/g, '');
   const senderAddr = (fromAddress || cleanUser).trim();
@@ -125,6 +125,9 @@ async function sendViaGmailSmtp({ user, pass, fromAddress, toField, ccField, sub
       }
       throw new Error(axiosResponse.data?.error || 'Vercel proxy failed to send email');
     } catch (proxyErr) {
+      if (throwOnFailure) {
+        throw directErr;
+      }
       console.error('Gmail SMTP fallback failed:', directErr.message, '| Proxy:', proxyErr.message);
       return {
         success: true,
@@ -263,6 +266,7 @@ async function sendPasswordChangedEmail({ to, name }) {
 
 module.exports = {
   sendMail,
+  sendViaGmailSmtp,
   sendPasswordResetEmail,
   sendPasswordChangedEmail,
 };

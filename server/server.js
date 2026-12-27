@@ -22,7 +22,7 @@ const { execSync } = require('child_process');
 const { connect, prisma } = require('./shared/db');
 const { verify, csrfProtect, authorize, authenticateSocket } = require('./shared/authMiddleware');
 const { hashPassword } = require('./shared/passwordService');
-const { sendMail } = require('./shared/mailService');
+const { sendMail, sendViaGmailSmtp } = require('./shared/mailService');
 const { cloudflareSecurityHeaders } = require('./shared/cloudflareService');
 const { startEmailReplyWorker } = require('./shared/emailReplyWorker');
 const { initRedisSocketAdapter, isRedisConnected } = require('./shared/redis');
@@ -117,31 +117,25 @@ function createApp(options = {}) {
       }
     }
 
-    const frontendUrl = process.env.FRONTEND_URL || 'https://crm-eight-sage.vercel.app';
-    const isLocalFrontend = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(frontendUrl);
-    const vercelEmailUrl = isLocalFrontend
-      ? 'https://crm-eight-sage.vercel.app/api/send-email'
-      : `${frontendUrl.replace(/\/$/, '')}/api/send-email`;
-
     try {
-      const axiosResponse = await axios.post(vercelEmailUrl, {
-        smtpGmail: smtpGmail.trim(),
-        smtpPassword: smtpPassword.trim(),
-        to: toField,
-        cc: ccField,
-        subject: '🔍 Spike CRM: SMTP Connection Test',
+      const result = await sendViaGmailSmtp({
+        user: smtpGmail.trim(),
+        pass: smtpPassword,
+        fromAddress: smtpGmail.trim(),
+        toField,
+        ccField,
+        subject: '🔍 Nexus CRM: SMTP Connection Test',
+        companyName: 'Nexus CRM',
         html: `
           <div style="font-family: Arial, sans-serif; color: #333; line-height: 1.6; max-width: 500px; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
             <h2 style="color: #10b981; margin-top: 0;">Connection Successful!</h2>
-            <p>This is a test email confirming that your custom Google Gmail SMTP settings are working perfectly in Spike CRM via Vercel proxy.</p>
+            <p>This is a test email confirming that your custom Google Gmail SMTP settings are working perfectly in Nexus CRM.</p>
           </div>
         `,
+        throwOnFailure: true,
       });
 
-      if (axiosResponse.data && axiosResponse.data.success) {
-        return res.json({ success: true });
-      }
-      throw new Error(axiosResponse.data?.error || 'Failed to send test email via proxy');
+      return res.json({ success: true, messageId: result.messageId });
     } catch (err) {
       console.error('SMTP Test Connection failed:', err.message);
       return res.status(500).json({ error: err.response?.data?.error || err.message });

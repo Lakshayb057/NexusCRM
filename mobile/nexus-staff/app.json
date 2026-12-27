@@ -68,7 +68,7 @@
       ]
     ],
     "extra": {
-      "serverUrl": "https://nexus-2xsa.onrender.com",
+      "serverUrl": "https://nexus-crm-api.duckdns.org",
       "localServerUrl": "http://10.226.235.50:4000",
       "turnstileSiteKey": "0x4AAAAAAGVQFeiNXzXSirQM",
       "appVariant": "staff",
