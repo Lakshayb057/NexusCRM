@@ -25,7 +25,7 @@ export function getDynamicLocalServerUrl() {
 const DEFAULT_SERVER_URL =
   (typeof __DEV__ !== 'undefined' && __DEV__)
     ? getDynamicLocalServerUrl()
-    : (Constants.expoConfig?.extra?.serverUrl || 'https://nexus-crm-api.duckdns.org');
+    : (Constants.expoConfig?.extra?.serverUrl || 'https://nexuscrm-live.duckdns.org');
 
 let inMemoryAccessToken = null;
 let inMemoryRefreshToken = null;

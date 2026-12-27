@@ -7,7 +7,7 @@ WEB_ROOT="/var/www/nexus-crm"
 
 if [[ -z "$DOMAIN" ]]; then
   echo "Usage: bash deploy/aws-ec2-setup.sh <your-domain-or-duckdns>"
-  echo "Example: bash deploy/aws-ec2-setup.sh nexus-crm-api.duckdns.org"
+  echo "Example: bash deploy/aws-ec2-setup.sh nexuscrm-live.duckdns.org"
   exit 1
 fi
 
@@ -76,8 +76,8 @@ NODE_BIN_DIR="$(dirname "$(which node)")"
 sudo env PATH="$PATH:$NODE_BIN_DIR" "$PM2_BIN" startup systemd -u "$USER" --hp "$HOME" || true
 
 echo "==> 8. Ensuring HTTPS SSL certificate via Let's Encrypt..."
-if [[ -d "/etc/letsencrypt/live/$DOMAIN" ]]; then
-  sudo certbot --nginx -d "$DOMAIN" --redirect --keep-until-expiring --non-interactive
+if sudo test -d "/etc/letsencrypt/live/$DOMAIN"; then
+  sudo certbot --nginx -d "$DOMAIN" --redirect --keep-until-expiring --non-interactive --agree-tos
 else
   sudo certbot --nginx -d "$DOMAIN" --redirect
 fi
