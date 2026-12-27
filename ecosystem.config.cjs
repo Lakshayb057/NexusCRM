@@ -8,8 +8,8 @@ module.exports = {
       exec_mode: 'fork',
       autorestart: true,
       watch: false,
-      max_memory_restart: '900M',
-      node_args: '--max-old-space-size=1024',
+      max_memory_restart: '700M',
+      node_args: '--max-old-space-size=640',
       env_production: {
         NODE_ENV: 'production',
         PORT: 4000,
