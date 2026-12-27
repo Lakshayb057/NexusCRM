@@ -7,7 +7,7 @@ WEB_ROOT="/var/www/nexus-crm"
 
 if [[ -z "$DOMAIN" ]]; then
   echo "Usage: bash deploy/aws-ec2-setup.sh <your-domain-or-duckdns>"
-  echo "Example: bash deploy/aws-ec2-setup.sh nexuscrm-live.duckdns.org"
+  echo "Example: bash deploy/aws-ec2-setup.sh nexuscrm.spikemarketingsolutions.in"
   exit 1
 fi
 
