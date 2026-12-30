@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSocket } from '../contexts/SocketContext';
+import { useDebouncedCallback } from '../utils/useDebouncedCallback';
 import api from '../utils/api';
 import { UploadCloud, FileSpreadsheet, Trash2, Download, Share2, X, CheckCircle2, Star, Square, CheckSquare, AlertCircle } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
@@ -54,13 +55,15 @@ const Upload = () => {
     }
   }, [user, selectedAdmin]);
 
+  const debouncedFetchData = useDebouncedCallback(() => fetchData(), 800);
+
   useEffect(() => {
     fetchData();
     if (!socket) return;
     const events = ['batch_uploaded', 'users_updated', 'contacts_updated'];
-    events.forEach(e => socket.on(e, fetchData));
-    return () => events.forEach(e => socket.off(e, fetchData));
-  }, [socket, fetchData]);
+    events.forEach(e => socket.on(e, debouncedFetchData));
+    return () => events.forEach(e => socket.off(e, debouncedFetchData));
+  }, [socket, fetchData, debouncedFetchData]);
 
   useEffect(() => {
     if (handoverBatch || uploadResult) {

@@ -152,6 +152,36 @@ function parseRemarkDateIST(dateText) {
   return Number.isNaN(fallback.getTime()) ? null : fallback;
 }
 
+function getISTYearMonth(dt = new Date()) {
+  return getISTYmd(dt).slice(0, 7);
+}
+
+function getISTMonthBounds(yearMonth) {
+  if (!yearMonth || !/^\d{4}-\d{2}$/.test(String(yearMonth).trim())) {
+    return null;
+  }
+  const [yStr, mStr] = String(yearMonth).trim().split('-');
+  const year = parseInt(yStr, 10);
+  const month = parseInt(mStr, 10);
+  if (month < 1 || month > 12) return null;
+
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const start = new Date(`${yStr}-${mStr}-01T00:00:00.000+05:30`);
+  const end = new Date(`${yStr}-${mStr}-${String(lastDay).padStart(2, '0')}T23:59:59.999+05:30`);
+  const label = start.toLocaleDateString('en-IN', {
+    timeZone: CRM_TIMEZONE,
+    month: 'long',
+    year: 'numeric',
+  });
+
+  return {
+    yearMonth: `${yStr}-${mStr}`,
+    start,
+    end,
+    label,
+  };
+}
+
 module.exports = {
   CRM_TIMEZONE,
   formatDateTimeIST,
@@ -159,6 +189,8 @@ module.exports = {
   formatTimeOnlyIST,
   formatRemarkTimestampIST,
   getISTYmd,
+  getISTYearMonth,
+  getISTMonthBounds,
   parseISTStart,
   parseISTEnd,
   getISTDateRangeBounds,

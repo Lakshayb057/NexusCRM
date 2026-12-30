@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const { prisma } = require('../shared/db');
-const { verify, extractBearerToken, loadAuthenticatedUser } = require('../shared/authMiddleware');
+const { verify, extractBearerToken, loadAuthenticatedUser, invalidateAuthUserCache } = require('../shared/authMiddleware');
 const {
   validatePasswordStrength,
   hashPassword,
@@ -658,6 +658,7 @@ function createAuthRouter() {
         }),
       ]);
       await closeOpenWorkLogsForUser(userId);
+      invalidateAuthUserCache(userId);
       await recordAuthEvent(userId, 'LOGOUT_ALL', req);
       clearAuthCookies(res);
       return res.json({ success: true });
@@ -812,6 +813,7 @@ function createAuthRouter() {
           data: { revokedAt: new Date() },
         }),
       ]);
+      invalidateAuthUserCache(resetRecord.userId);
 
       clearAuthCookies(res);
       await recordAuthEvent(resetRecord.userId, 'PASSWORD_RESET_COMPLETE', req);
@@ -913,6 +915,7 @@ function createAuthRouter() {
           },
         }),
       ]);
+      invalidateAuthUserCache(user.id);
 
       const isMobileClient = req.headers['x-client-platform'] === 'mobile' || req.body?.clientType === 'mobile';
       // Issue a fresh session for the active caller while all other sessions remain invalidated

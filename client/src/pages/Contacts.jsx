@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useSocket } from '../contexts/SocketContext';
+import { useDebouncedCallback } from '../utils/useDebouncedCallback';
 import api from '../utils/api';
 import {
   Database, Search, PhoneCall, Check, X, Calendar,
@@ -154,11 +155,12 @@ const Contacts = ({ filterType }) => {
     }
   };
 
+  const debouncedFetchContacts = useDebouncedCallback(() => fetchContacts(true), 800);
+
   useEffect(() => {
     fetchContacts();
     if (!socket) return;
-    const handler = () => fetchContacts(true);
-    ['contacts_updated', 'batch_uploaded', 'users_updated'].forEach(e => socket.on(e, handler));
+    ['contacts_updated', 'batch_uploaded', 'users_updated'].forEach(e => socket.on(e, debouncedFetchContacts));
 
     const onLeadUpdated = (data) => {
       if (!data) return;
@@ -174,10 +176,10 @@ const Contacts = ({ filterType }) => {
     socket.on('lead_updated', onLeadUpdated);
 
     return () => {
-      ['contacts_updated', 'batch_uploaded', 'users_updated'].forEach(e => socket.off(e, handler));
+      ['contacts_updated', 'batch_uploaded', 'users_updated'].forEach(e => socket.off(e, debouncedFetchContacts));
       socket.off('lead_updated', onLeadUpdated);
     };
-  }, [filterType, socket, location.pathname, selectedTl, selectedAgent, page, debouncedSearchTerm]);
+  }, [filterType, socket, location.pathname, selectedTl, selectedAgent, page, debouncedSearchTerm, debouncedFetchContacts]);
 
   useEffect(() => {
     if (selectedTl) {

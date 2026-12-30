@@ -994,6 +994,11 @@ router.get('/notifications', verify, authorize(['superadmin', 'agent', 'tl', 'ad
 router.get('/admin-stats', verify, authorize(['superadmin']), async (req, res) => {
   try {
     const { fromDate, toDate } = req.query;
+    const adminStatsKey = `crm:admin_stats:${fromDate || ''}:${toDate || ''}`;
+    const cachedAdminStats = await getCache(adminStatsKey);
+    if (cachedAdminStats) {
+      return res.json(cachedAdminStats);
+    }
     const admins = await prisma.user.findMany({ where: { role: 'admin', isDeleted: false } });
     
     let queryText = `
@@ -1042,6 +1047,7 @@ router.get('/admin-stats', verify, authorize(['superadmin']), async (req, res) =
         totalLeadAmount: s.totalLeadAmount
       };
     });
+    await setCache(adminStatsKey, stats, 30);
     res.json(stats);
   } catch (err) {
     console.error('Admin stats error:', err);
@@ -1503,6 +1509,7 @@ router.post('/export-delete-pending', verify, authorize(['superadmin', 'admin'])
         ]
       }
     });
+    invalidateCrmCaches().catch(() => {});
 
     const safeAgentName = (agent.name || 'agent').replace(/[^a-zA-Z0-9]/g, '_');
     res.set({
@@ -2145,10 +2152,16 @@ router.get('/customer-360/:phone', verify, authorize(['superadmin', 'agent', 'tl
       });
     }
 
+    const callerId = req.user._id || req.user.id;
+    const c360CacheKey = `crm:customer360:${req.user.role}:${callerId}:${targetNorm}`;
+    const cachedC360 = await getCache(c360CacheKey);
+    if (cachedC360) {
+      return res.json(cachedC360);
+    }
+
     const likePattern = `%${targetNorm}`;
     const sqlScopeParams = [likePattern];
     let scopeSql = '';
-    const callerId = req.user._id || req.user.id;
     if (req.user.role === 'admin') {
       sqlScopeParams.push(callerId);
       scopeSql = ` AND admin_id = $${sqlScopeParams.length}`;
@@ -2397,7 +2410,7 @@ router.get('/customer-360/:phone', verify, authorize(['superadmin', 'agent', 'tl
 
     timelineEntries.sort((a, b) => new Date(b.date) - new Date(a.date));
 
-    res.json({
+    const payload = {
       phone: phoneParam,
       normalizedPhone: targetNorm,
       hasConvertedLead: convertedLeads.length > 0,
@@ -2407,7 +2420,9 @@ router.get('/customer-360/:phone', verify, authorize(['superadmin', 'agent', 'tl
       leadsCount: matchingLeads.length,
       callbacksCount: matchingCallbacks.length,
       appointmentsCount: matchingAppointments.length
-    });
+    };
+    await setCache(c360CacheKey, payload, 15);
+    res.json(payload);
   } catch (err) {
     console.error('Customer 360 fetch failed:', err);
     res.status(500).json({ error: 'Server error' });

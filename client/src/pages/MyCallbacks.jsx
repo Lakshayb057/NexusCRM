@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSocket } from '../contexts/SocketContext';
+import { useDebouncedCallback } from '../utils/useDebouncedCallback';
 import { useNavigate } from 'react-router-dom';
 import api from '../utils/api';
 import { Phone, Clock, ChevronRight, Bell, User, AlertTriangle, X, Check, Award, Star, Trash2, FileSpreadsheet, ChevronLeft, RotateCw, Edit3, PhoneCall } from 'lucide-react';
@@ -69,12 +70,13 @@ const MyCallbacks = () => {
 
   useEffect(() => { fetchCallbacks(); }, [page, limit, searchTerm]);
 
+  const debouncedFetchCallbacks = useDebouncedCallback(() => fetchCallbacks(), 800);
+
   useEffect(() => {
     if (!socket) return;
-    const h = () => fetchCallbacks();
-    ['contact_disposed', 'contacts_updated', 'lead_updated', 'lead_disposed'].forEach(ev => socket.on(ev, h));
-    return () => ['contact_disposed', 'contacts_updated', 'lead_updated', 'lead_disposed'].forEach(ev => socket.off(ev, h));
-  }, [socket, page, limit, searchTerm]);
+    ['contact_disposed', 'contacts_updated', 'lead_updated', 'lead_disposed'].forEach(ev => socket.on(ev, debouncedFetchCallbacks));
+    return () => ['contact_disposed', 'contacts_updated', 'lead_updated', 'lead_disposed'].forEach(ev => socket.off(ev, debouncedFetchCallbacks));
+  }, [socket, debouncedFetchCallbacks]);
 
   const openChangeDisposition = (cb, requiredMode = false) => {
     setRequiredDisposeMode(requiredMode);

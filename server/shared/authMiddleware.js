@@ -24,29 +24,56 @@ function extractBearerToken(req) {
   return { token: null, source: null };
 }
 
+const AUTH_USER_CACHE_TTL_MS = 10 * 1000;
+const authUserCache = new Map(); // userId -> { user, expiresAt }
+
+function invalidateAuthUserCache(userId) {
+  if (userId) {
+    authUserCache.delete(String(userId));
+  }
+}
+
+function clearAuthUserCache() {
+  authUserCache.clear();
+}
+
 async function loadAuthenticatedUser(decoded) {
   const userId = decoded.sub || decoded._id || decoded.id;
   if (!userId) return { error: 'Invalid token payload.', status: 401 };
 
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      id: true,
-      username: true,
-      email: true,
-      name: true,
-      role: true,
-      tlId: true,
-      adminId: true,
-      receiverMail: true,
-      featureConfig: true,
-      active: true,
-      isDeleted: true,
-      tokenVersion: true,
-      passwordChangedAt: true,
-      createdAt: true,
-    },
-  });
+  const cacheKey = String(userId);
+  const cachedEntry = authUserCache.get(cacheKey);
+  let user = null;
+
+  if (cachedEntry && Date.now() < cachedEntry.expiresAt) {
+    user = { ...cachedEntry.user };
+  } else {
+    user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        name: true,
+        role: true,
+        tlId: true,
+        adminId: true,
+        receiverMail: true,
+        featureConfig: true,
+        active: true,
+        isDeleted: true,
+        tokenVersion: true,
+        passwordChangedAt: true,
+        createdAt: true,
+      },
+    });
+    if (user) {
+      authUserCache.set(cacheKey, {
+        user: { ...user },
+        expiresAt: Date.now() + AUTH_USER_CACHE_TTL_MS,
+      });
+    }
+  }
 
   if (!user || user.isDeleted) {
     return { error: 'User session is no longer valid. Please log in again.', status: 401 };
@@ -57,7 +84,7 @@ async function loadAuthenticatedUser(decoded) {
   }
 
   const tokenVersion = decoded.tokenVersion ?? 0;
-  if (tokenVersion !== user.tokenVersion) {
+  if (tokenVersion !== (user.tokenVersion ?? 0)) {
     return { error: 'Session has been revoked. Please log in again.', status: 401 };
   }
 
@@ -208,6 +235,8 @@ module.exports = {
   sign,
   extractBearerToken,
   loadAuthenticatedUser,
+  invalidateAuthUserCache,
+  clearAuthUserCache,
   verify,
   csrfProtect,
   authorize,

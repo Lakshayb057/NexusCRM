@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Outlet, NavLink } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import NotificationBell from './NotificationBell';
+import MonthlyAgentLogsArchiveModal from './MonthlyAgentLogsArchiveModal';
+import api from '../utils/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useSocket } from '../contexts/SocketContext';
 import {
@@ -12,8 +14,53 @@ import {
 const Layout = () => {
   const [sidebarOpen, setSidebarOpen]     = useState(false);
   const [isCollapsed, setIsCollapsed]     = useState(true);
+  const [archivePromptOpen, setArchivePromptOpen] = useState(false);
+  const [pendingArchive, setPendingArchive] = useState({ currentMonth: '', months: [] });
   const { user, refreshUser, hasFeature } = useAuth();
   const { socket } = useSocket();
+
+  useEffect(() => {
+    if (!user || (user.role !== 'admin' && user.role !== 'superadmin')) return;
+    if (user.role === 'admin' && !hasFeature('agentLogs')) return;
+
+    const uid = user._id || user.id;
+    let cancelled = false;
+    api.get('/agent-logs/pending-archive')
+      .then((res) => {
+        if (cancelled) return;
+        const data = res.data || {};
+        if (data.hasPending && Array.isArray(data.months) && data.months.length > 0) {
+          const dismissKey = `agent_logs_archive_dismissed_${uid}_${data.currentMonth}`;
+          if (!sessionStorage.getItem(dismissKey)) {
+            setPendingArchive({
+              currentMonth: data.currentMonth,
+              months: data.months,
+            });
+            setArchivePromptOpen(true);
+          }
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, hasFeature]);
+
+  const handleCloseArchivePrompt = () => {
+    if (user && pendingArchive.currentMonth) {
+      const uid = user._id || user.id;
+      sessionStorage.setItem(`agent_logs_archive_dismissed_${uid}_${pendingArchive.currentMonth}`, '1');
+    }
+    setArchivePromptOpen(false);
+  };
+
+  const handleArchivedFromLayout = (archivedMonth) => {
+    setPendingArchive((prev) => {
+      const remaining = prev.months.filter((m) => m.month !== archivedMonth);
+      return { ...prev, months: remaining };
+    });
+  };
 
   useEffect(() => {
     if (!socket || !user) return;
@@ -109,6 +156,14 @@ const Layout = () => {
           })}
         </nav>
       </div>
+
+      <MonthlyAgentLogsArchiveModal
+        isOpen={archivePromptOpen}
+        onClose={handleCloseArchivePrompt}
+        pendingMonths={pendingArchive.months}
+        currentMonth={pendingArchive.currentMonth}
+        onArchived={handleArchivedFromLayout}
+      />
 
       <style>{`
         .layout-root {

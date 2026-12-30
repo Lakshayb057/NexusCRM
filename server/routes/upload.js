@@ -8,7 +8,7 @@ const { normalizePhone } = require('../shared/callbackUtils');
 const { broadcast } = require('../shared/notificationClient');
 const { getISTYmd, parseRemarkDateIST } = require('../shared/timeUtils');
 const { requireFeature } = require('../shared/adminConfig');
-const { invalidateCrmCaches } = require('../shared/redis');
+const { getCache, setCache, invalidateCrmCaches } = require('../shared/redis');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -317,6 +317,11 @@ router.get('/batches', verify, authorize(['superadmin', 'admin', 'tl']), async (
   try {
     let where = {};
     const callerId = req.user._id || req.user.id;
+    const batchesCacheKey = `crm:batches:${req.user.role}:${callerId}:${req.query.adminId || 'all'}`;
+    const cachedBatches = await getCache(batchesCacheKey);
+    if (cachedBatches) {
+      return res.json(cachedBatches);
+    }
     if (req.user.role === 'admin') {
       where.adminId = callerId;
     } else if (req.user.role === 'tl') {
@@ -374,7 +379,7 @@ router.get('/batches', verify, authorize(['superadmin', 'admin', 'tl']), async (
       }
     }
 
-    res.json(batches.map((b) => {
+    const payload = batches.map((b) => {
       const meta = metaByBatch[b.id];
       return {
         ...b,
@@ -383,7 +388,9 @@ router.get('/batches', verify, authorize(['superadmin', 'admin', 'tl']), async (
         totalContacts: meta ? meta.liveCount : (b.contactCount || 0),
         agentName: meta ? meta.agentName : '—',
       };
-    }));
+    });
+    await setCache(batchesCacheKey, payload, 30);
+    res.json(payload);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch batches' });
   }

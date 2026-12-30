@@ -1,6 +1,6 @@
 const express = require('express');
 const { prisma } = require('../shared/db');
-const { verify, authorize } = require('../shared/authMiddleware');
+const { verify, authorize, invalidateAuthUserCache, clearAuthUserCache } = require('../shared/authMiddleware');
 const {
   validatePasswordStrength,
   hashPassword,
@@ -19,6 +19,8 @@ const {
   normalizeFeatureConfig,
   resolveUserFeatureConfig,
   requireFeature,
+  invalidateAdminConfigCache,
+  clearAdminConfigCache,
 } = require('../shared/adminConfig');
 
 const ADMIN_ALLOWED_CREATE_ROLES = new Set(['agent', 'tl']);
@@ -237,6 +239,7 @@ function createUsersRouter(io) {
         select: SAFE_USER_SELECT,
       });
 
+      invalidateAdminConfigCache(target.id);
       await invalidateCrmCaches();
       if (io) io.emit('users_updated', { userId });
       return res.json({ success: true, user: sanitizeUser(updated) });
@@ -345,6 +348,7 @@ function createUsersRouter(io) {
         data: { featureConfig: normalizedConfig },
       });
 
+      invalidateAdminConfigCache(target.id);
       await invalidateCrmCaches();
       if (io) {
         io.emit('feature_config_updated', { adminId: target.id, featureConfig: normalizedConfig });
@@ -621,6 +625,7 @@ function createUsersRouter(io) {
               where: { role: 'agent', tlId: userId, isDeleted: false },
               data: { active: false, tokenVersion: { increment: 1 } },
             });
+            agentsUnderTL.forEach((a) => invalidateAuthUserCache(a.id));
           } else if (agentAction === 'reassign' && newTlId) {
             const replacementWhere = { id: newTlId, role: 'tl', isDeleted: false };
             if (req.user.role === 'admin') replacementWhere.adminId = req.user.id;
@@ -632,6 +637,7 @@ function createUsersRouter(io) {
               where: { role: 'agent', tlId: userId, isDeleted: false },
               data: { tlId: validReplacement.id },
             });
+            agentsUnderTL.forEach((a) => invalidateAuthUserCache(a.id));
           } else {
             return res.status(400).json({
               error: 'Disposition required',
@@ -648,6 +654,7 @@ function createUsersRouter(io) {
             where: { role: 'agent', tlId: userId, active: false, isDeleted: false },
             data: { active: true },
           });
+          clearAuthUserCache();
         }
       }
 
@@ -655,6 +662,7 @@ function createUsersRouter(io) {
         where: { id: userId },
         data: updateData,
       });
+      invalidateAuthUserCache(userId);
 
       if (passwordWasUpdated || updateData.active === false) {
         await prisma.refreshToken.updateMany({
@@ -677,6 +685,8 @@ function createUsersRouter(io) {
       await prisma.user.deleteMany({
         where: { role: { not: 'superadmin' } },
       });
+      clearAuthUserCache();
+      clearAdminConfigCache();
       return res.json({ success: true });
     } catch (err) {
       console.error('Wipe users error:', err.message);
@@ -701,6 +711,7 @@ function createUsersRouter(io) {
           data: { revokedAt: new Date() },
         }),
       ]);
+      invalidateAuthUserCache(userId);
       if (io) io.emit('users_updated');
       return res.json({ success: true });
     } catch (err) {

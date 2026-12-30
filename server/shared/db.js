@@ -6,17 +6,14 @@ const { PrismaPg } = require('@prisma/adapter-pg');
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: 20,
-  idleTimeoutMillis: 30000,
+  idleTimeoutMillis: 300000,
   connectionTimeoutMillis: 15000,
   keepAlive: true,
+  // Keep PostgreSQL session timezone in UTC without racing Prisma's initial query
+  options: '-c timezone=UTC',
   ssl: (!process.env.DATABASE_URL || process.env.DATABASE_URL.includes('localhost') || process.env.DATABASE_URL.includes('127.0.0.1'))
     ? false
     : { rejectUnauthorized: false }
-});
-
-pool.on('connect', (client) => {
-  // Keep PostgreSQL session timezone in UTC so TIMESTAMP WITHOUT TIME ZONE matches Prisma ISO timestamps consistently
-  client.query("SET TIME ZONE 'UTC'").catch(() => {});
 });
 
 pool.on('error', (err) => {

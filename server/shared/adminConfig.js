@@ -1,5 +1,18 @@
 const { prisma } = require('./db');
 
+const ADMIN_CONFIG_CACHE_TTL_MS = 60 * 1000;
+const adminFeatureConfigCache = new Map(); // adminId -> { config, expiresAt }
+
+function invalidateAdminConfigCache(adminId) {
+  if (adminId) {
+    adminFeatureConfigCache.delete(String(adminId));
+  }
+}
+
+function clearAdminConfigCache() {
+  adminFeatureConfigCache.clear();
+}
+
 const ALL_MODULE_KEYS = [
   'userManagement',
   'dataImport',
@@ -111,12 +124,22 @@ function normalizeFeatureConfig(raw) {
 
 async function resolveAdminFeatureConfigByAdminId(adminId) {
   if (!adminId) return cloneDefaults();
+  const key = String(adminId);
+  const cached = adminFeatureConfigCache.get(key);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.config;
+  }
   try {
     const admin = await prisma.user.findUnique({
       where: { id: adminId },
       select: { featureConfig: true },
     });
-    return normalizeFeatureConfig(admin?.featureConfig);
+    const config = normalizeFeatureConfig(admin?.featureConfig);
+    adminFeatureConfigCache.set(key, {
+      config,
+      expiresAt: Date.now() + ADMIN_CONFIG_CACHE_TTL_MS,
+    });
+    return config;
   } catch {
     return cloneDefaults();
   }
@@ -158,4 +181,6 @@ module.exports = {
   resolveAdminFeatureConfigByAdminId,
   resolveUserFeatureConfig,
   requireFeature,
+  invalidateAdminConfigCache,
+  clearAdminConfigCache,
 };

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSocket } from '../contexts/SocketContext';
+import { useDebouncedCallback } from '../utils/useDebouncedCallback';
 import api from '../utils/api';
 import { PhoneOff, Search, PhoneCall, Calendar, Trash2 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
@@ -38,17 +39,18 @@ const HungUp = () => {
     }
   };
 
+  const debouncedFetchData = useDebouncedCallback(() => fetchData(true), 800);
+
   useEffect(() => {
     fetchData();
     if (!socket) return;
-    const silentHandler = () => fetchData(true);
-    socket.on('contact_disposed', silentHandler);
-    socket.on('contacts_updated', silentHandler);
+    socket.on('contact_disposed', debouncedFetchData);
+    socket.on('contacts_updated', debouncedFetchData);
     return () => {
-      socket.off('contact_disposed', silentHandler);
-      socket.off('contacts_updated', silentHandler);
+      socket.off('contact_disposed', debouncedFetchData);
+      socket.off('contacts_updated', debouncedFetchData);
     };
-  }, [socket]);
+  }, [socket, debouncedFetchData]);
 
   const filtered = contacts.filter(c => {
     if (!searchTerm) return true;

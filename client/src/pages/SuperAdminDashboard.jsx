@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useSocket } from '../contexts/SocketContext';
+import { useDebouncedCallback } from '../utils/useDebouncedCallback';
 import api from '../utils/api';
 import {
   Users, PhoneCall, Star, Calendar, Clock,
@@ -88,14 +89,15 @@ const SuperAdminDashboard = () => {
     }
   };
 
+  const debouncedRefresh = useDebouncedCallback(() => fetchData(true), 800);
+
   useEffect(() => {
     fetchData();
     if (!socket) return;
     const events = ['contacts_updated', 'contact_disposed', 'lead_disposed', 'lead_created', 'lead_updated', 'dashboard_update', 'batch_uploaded', 'users_updated', 'appointment_scheduled', 'appointment_cancelled'];
-    const handler = () => fetchData(true);
-    events.forEach(e => socket.on(e, handler));
-    return () => events.forEach(e => socket.off(e, handler));
-  }, [socket, user]);
+    events.forEach(e => socket.on(e, debouncedRefresh));
+    return () => events.forEach(e => socket.off(e, debouncedRefresh));
+  }, [socket, user, debouncedRefresh]);
 
   const handleGlobalWipe = async () => {
     const confirmation = window.prompt("GLOBAL SYSTEM WIPE. This will delete EVERY record in the database except your superadmin account. Type 'DELETE' to confirm.");

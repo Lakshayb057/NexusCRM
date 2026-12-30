@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import api from '../utils/api';
 import { useAuth } from '../contexts/AuthContext';
 import { 
-  Clock, Search, Calendar, RefreshCw, Coffee, Activity, User, ShieldAlert, CheckCircle2, ArrowLeft, Users, AlertTriangle, FileSpreadsheet, Smartphone, Globe
+  Clock, Search, Calendar, RefreshCw, Coffee, Activity, User, ShieldAlert, CheckCircle2, ArrowLeft, Users, AlertTriangle, FileSpreadsheet, Smartphone, Globe, Download
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import PageHeader from '../components/PageHeader';
+import MonthlyAgentLogsArchiveModal from '../components/MonthlyAgentLogsArchiveModal';
 import { formatDateOnlyIST, formatTimeOnlyIST } from '../utils/dateTime';
 import './MyLeads.css';
 
@@ -21,12 +22,35 @@ const AgentLogs = () => {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // all, active, break, overtime
+  const [archiveModalOpen, setArchiveModalOpen] = useState(false);
+  const [pendingArchive, setPendingArchive] = useState({ currentMonth: '', months: [] });
+
+  const canArchive = user?.role === 'admin' || user?.role === 'superadmin';
+
+  const fetchPendingArchive = () => {
+    if (!canArchive) return;
+    const params = new URLSearchParams();
+    if (user?.role === 'superadmin' && selectedAdmin) params.append('adminId', selectedAdmin);
+    const qs = params.toString();
+    api.get(`/agent-logs/pending-archive${qs ? `?${qs}` : ''}`)
+      .then((res) => {
+        setPendingArchive({
+          currentMonth: res.data?.currentMonth || '',
+          months: res.data?.months || [],
+        });
+      })
+      .catch(() => {});
+  };
 
   useEffect(() => {
     if (user?.role === 'superadmin') {
       api.get('/reports/companies').then(res => setCompanies(res.data || [])).catch(() => {});
     }
   }, [user]);
+
+  useEffect(() => {
+    fetchPendingArchive();
+  }, [user, selectedAdmin]);
 
   // Limits in seconds
   const limits = {
@@ -187,17 +211,83 @@ const AgentLogs = () => {
       <PageHeader
         title="Agents Logs Dashboard"
         actions={
-          <button
-            onClick={() => fetchLogs(true)}
-            disabled={refreshing || loading}
-            className="btn btn-outline"
-            style={{ fontSize: '0.8rem', padding: '8px 14px', borderRadius: 10, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-          >
-            <RefreshCw size={14} style={{ animation: refreshing ? 'spin 1s linear infinite' : 'none' }} />
-            Sync Logs
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {canArchive && (
+              <button
+                onClick={() => setArchiveModalOpen(true)}
+                className="btn btn-primary"
+                style={{
+                  fontSize: '0.8rem',
+                  padding: '8px 14px',
+                  borderRadius: 10,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  position: 'relative',
+                }}
+              >
+                <Download size={14} />
+                Monthly Report &amp; Archive
+                {pendingArchive.months.length > 0 && (
+                  <span
+                    style={{
+                      background: '#f59e0b',
+                      color: '#0f172a',
+                      fontSize: '0.68rem',
+                      fontWeight: 800,
+                      padding: '1px 6px',
+                      borderRadius: 999,
+                    }}
+                  >
+                    {pendingArchive.months.length}
+                  </span>
+                )}
+              </button>
+            )}
+            <button
+              onClick={() => fetchLogs(true)}
+              disabled={refreshing || loading}
+              className="btn btn-outline"
+              style={{ fontSize: '0.8rem', padding: '8px 14px', borderRadius: 10, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <RefreshCw size={14} style={{ animation: refreshing ? 'spin 1s linear infinite' : 'none' }} />
+              Sync Logs
+            </button>
+          </div>
         }
       />
+
+      {canArchive && pendingArchive.months.length > 0 && (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: '12px 16px',
+            borderRadius: 12,
+            background: '#fffbeb',
+            border: '1px solid #fcd34d',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#92400e', fontSize: '0.85rem' }}>
+            <AlertTriangle size={18} style={{ color: '#d97706', flexShrink: 0 }} />
+            <span>
+              <strong>Past month sign-in/sign-out logs pending cleanup:</strong>{' '}
+              {pendingArchive.months.map((m) => `${m.label} (${m.logCount} logs)`).join(', ')}. Download the monthly CSV report and clear old login records.
+            </span>
+          </div>
+          <button
+            onClick={() => setArchiveModalOpen(true)}
+            className="btn btn-primary"
+            style={{ fontSize: '0.78rem', padding: '7px 14px', borderRadius: 9, background: '#d97706', borderColor: '#d97706', color: '#fff' }}
+          >
+            Download &amp; Clear Past Logs
+          </button>
+        </div>
+      )}
 
       {/* KPI Stats Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, marginBottom: 24 }}>
@@ -685,6 +775,19 @@ const AgentLogs = () => {
       </div>
 
       {/* Shimmer animations */}
+      <MonthlyAgentLogsArchiveModal
+        isOpen={archiveModalOpen}
+        onClose={() => setArchiveModalOpen(false)}
+        pendingMonths={pendingArchive.months}
+        currentMonth={pendingArchive.currentMonth}
+        adminId={selectedAdmin}
+        allowCurrentMonthDownload={true}
+        onArchived={() => {
+          fetchPendingArchive();
+          fetchLogs(true);
+        }}
+      />
+
       <style>{`
         @keyframes revealUp {
           from { opacity: 0; transform: translateY(14px); }
