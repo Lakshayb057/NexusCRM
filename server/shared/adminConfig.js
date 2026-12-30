@@ -15,6 +15,7 @@ const ALL_MODULE_KEYS = [
   'whatsappTemplates',
   'whatsappMessaging',
   'agentWorkflow',
+  'gmailSending',
 ];
 
 const DEFAULT_MODULES = {
@@ -32,6 +33,7 @@ const DEFAULT_MODULES = {
   whatsappTemplates: true,
   whatsappMessaging: true,
   agentWorkflow: true,
+  gmailSending: false,
 };
 
 const PARTIAL_MODULES = {
@@ -49,6 +51,7 @@ const PARTIAL_MODULES = {
   whatsappTemplates: false,
   whatsappMessaging: true,
   agentWorkflow: true,
+  gmailSending: false,
 };
 
 const VALID_POLICIES = new Set(['default', 'delete_on_call_or_workflow', 'retain_after_complete']);
@@ -81,9 +84,7 @@ function normalizeFeatureConfig(raw) {
 
   const modules = {};
   for (const key of ALL_MODULE_KEYS) {
-    if (accessMode === 'full' && incomingModules[key] === undefined) {
-      modules[key] = true;
-    } else if (incomingModules[key] !== undefined) {
+    if (incomingModules[key] !== undefined) {
       modules[key] = Boolean(incomingModules[key]);
     } else {
       modules[key] = Boolean(baseModules[key]);

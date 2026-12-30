@@ -3,6 +3,10 @@ const { simpleParser } = require('mailparser');
 const { prisma } = require('./db');
 const { decryptSecret } = require('./passwordService');
 const { formatDateTimeIST } = require('./timeUtils');
+const { normalizeFeatureConfig } = require('./adminConfig');
+
+const IMAP_AUTH_COOLDOWN_MS = 60 * 60 * 1000;
+const imapCooldownByAdmin = new Map();
 
 function stripQuotedText(text) {
   if (!text) return '';
@@ -195,7 +199,6 @@ async function processAdminInbox(admin) {
 }
 
 async function checkAllAdmins() {
-  console.log('[Email Reply Worker] Starting check for new email replies...');
   try {
     const admins = await prisma.user.findMany({
       where: {
@@ -204,14 +207,37 @@ async function checkAllAdmins() {
         isDeleted: false,
         smtpGmail: { not: null, not: '' },
         smtpPassword: { not: null, not: '' }
+      },
+      select: {
+        id: true,
+        smtpGmail: true,
+        smtpPassword: true,
+        featureConfig: true,
       }
     });
 
-    for (const admin of admins) {
+    const enabledAdmins = admins.filter((admin) => normalizeFeatureConfig(admin.featureConfig)?.modules?.gmailSending === true);
+    if (enabledAdmins.length === 0) return;
+
+    const now = Date.now();
+    for (const admin of enabledAdmins) {
+      const credSig = `${admin.smtpGmail || ''}:${admin.smtpPassword || ''}`;
+      const cooldown = imapCooldownByAdmin.get(admin.id);
+      if (cooldown && cooldown.credSig === credSig && now < cooldown.retryAt) {
+        continue;
+      }
+
       try {
         await processAdminInbox(admin);
+        imapCooldownByAdmin.delete(admin.id);
       } catch (err) {
-        console.error(`[Email Reply Worker] Error processing inbox for ${admin.smtpGmail}:`, err.message);
+        const msg = String(err?.message || '');
+        if (/invalid credentials|authenticationfailed|bad credentials/i.test(msg)) {
+          imapCooldownByAdmin.set(admin.id, { credSig, retryAt: now + IMAP_AUTH_COOLDOWN_MS });
+          console.warn(`[Email Reply Worker] Pausing IMAP polling 60m for ${admin.smtpGmail}: ${msg}`);
+        } else {
+          console.error(`[Email Reply Worker] Error processing inbox for ${admin.smtpGmail}:`, msg);
+        }
       }
     }
   } catch (err) {

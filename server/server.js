@@ -21,6 +21,7 @@ const { execSync } = require('child_process');
 
 const { connect, prisma } = require('./shared/db');
 const { verify, csrfProtect, authorize, authenticateSocket } = require('./shared/authMiddleware');
+const { requireFeature } = require('./shared/adminConfig');
 const { hashPassword } = require('./shared/passwordService');
 const { sendMail, sendViaGmailSmtp } = require('./shared/mailService');
 const { cloudflareSecurityHeaders } = require('./shared/cloudflareService');
@@ -101,7 +102,7 @@ function createApp(options = {}) {
 
   // --- Mail Router Definition (Authenticated) ---
   const mailRouter = express.Router();
-  mailRouter.post('/test-connection', verify, authorize(['superadmin', 'admin']), async (req, res) => {
+  mailRouter.post('/test-connection', verify, authorize(['superadmin', 'admin']), requireFeature('gmailSending'), async (req, res) => {
     const { smtpGmail, smtpPassword, receiverMail } = req.body;
     if (!smtpGmail || !smtpPassword || !receiverMail) {
       return res.status(400).json({ error: 'All fields (SMTP Gmail, App Password, and Receiver Email) are required for testing.' });
@@ -142,7 +143,7 @@ function createApp(options = {}) {
     }
   });
 
-  mailRouter.post('/send', verify, authorize(['superadmin', 'admin', 'tl', 'agent']), async (req, res) => {
+  mailRouter.post('/send', verify, authorize(['superadmin', 'admin', 'tl', 'agent']), requireFeature('gmailSending'), async (req, res) => {
     try {
       const { to, subject, html, companyName, attachments } = req.body;
       const scopedAdminId = req.user.role === 'admin' ? req.user.id : (req.user.adminId || null);

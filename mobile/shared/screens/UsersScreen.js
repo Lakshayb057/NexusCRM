@@ -37,7 +37,10 @@ const MODULE_ITEMS = [
   { key: 'whatsappTemplates', label: 'WhatsApp Templates' },
   { key: 'whatsappMessaging', label: 'WhatsApp Messaging' },
 ];
-const FULL_MODULES = Object.fromEntries(MODULE_ITEMS.map((m) => [m.key, true]));
+const FULL_MODULES = {
+  ...Object.fromEntries(MODULE_ITEMS.map((m) => [m.key, true])),
+  gmailSending: false,
+};
 const PARTIAL_MODULES = {
   userManagement: false,
   dataImport: false,
@@ -53,6 +56,7 @@ const PARTIAL_MODULES = {
   whatsappTemplates: false,
   whatsappMessaging: true,
   agentWorkflow: true,
+  gmailSending: false,
 };
 
 const UsersScreen = () => {
@@ -755,6 +759,30 @@ const UsersScreen = () => {
                   </TouchableOpacity>
                 );
               })}
+            </View>
+
+            <Text style={styles.label}>GMAIL EMAIL SENDING (SMTP & RECEIPTS)</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.bgCard }}>
+              <Text style={{ flex: 1, fontSize: 12, color: COLORS.textSecondary, marginRight: 10 }}>
+                {featureForm.modules?.gmailSending ? 'Enabled for this company Admin, TLs & Agents' : 'Disabled (Off by default for all companies)'}
+              </Text>
+              <TouchableOpacity
+                onPress={() =>
+                  setFeatureForm((p) => ({
+                    ...p,
+                    accessMode: 'custom',
+                    modules: { ...p.modules, gmailSending: !p.modules?.gmailSending },
+                  }))
+                }
+                style={[
+                  styles.chip,
+                  featureForm.modules?.gmailSending && { backgroundColor: COLORS.successLight, borderColor: COLORS.success },
+                ]}
+              >
+                <Text style={[styles.chipText, featureForm.modules?.gmailSending && { color: COLORS.success }]}>
+                  {featureForm.modules?.gmailSending ? 'ON' : 'OFF'}
+                </Text>
+              </TouchableOpacity>
             </View>
 
             <Text style={styles.label}>CALLBACKS LIFECYCLE RULE</Text>

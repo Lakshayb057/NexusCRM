@@ -2,6 +2,7 @@ const nodemailer = require('nodemailer');
 const axios = require('axios');
 const { prisma } = require('./db');
 const { decryptSecret } = require('./passwordService');
+const { resolveAdminFeatureConfigByAdminId } = require('./adminConfig');
 
 const SMTP_GMAIL = (process.env.SMTP_GMAIL || process.env.SMTP_USER || '').trim();
 const SMTP_APP_PASSWORD = (process.env.SMTP_APP_PASSWORD || process.env.SMTP_PASS || '').replace(/\s+/g, '');
@@ -92,11 +93,8 @@ async function sendViaGmailSmtp({ user, pass, fromAddress, toField, ccField, sub
   const cleanPass = String(pass || '').replace(/\s+/g, '');
   const senderAddr = (fromAddress || cleanUser).trim();
 
-  const frontendUrl = process.env.FRONTEND_URL || 'https://crm-eight-sage.vercel.app';
-  const isLocalFrontend = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(frontendUrl);
-  const vercelEmailUrl = isLocalFrontend
-    ? 'https://crm-eight-sage.vercel.app/api/send-email'
-    : `${frontendUrl.replace(/\/$/, '')}/api/send-email`;
+  const relayUrl = (process.env.VERCEL_EMAIL_RELAY_URL || '').trim();
+  const isNetworkError = ['ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'ESOCKET', 'EAI_AGAIN'].includes(directErr?.code);
 
   try {
     const directTransport = createGmailTransporter(cleanUser, cleanPass);
@@ -110,31 +108,41 @@ async function sendViaGmailSmtp({ user, pass, fromAddress, toField, ccField, sub
     });
     return { success: true, messageId: info.messageId };
   } catch (directErr) {
-    try {
-      const axiosResponse = await axios.post(vercelEmailUrl, {
-        smtpGmail: cleanUser,
-        smtpPassword: cleanPass,
-        to: toField,
-        cc: ccField,
-        subject: subject || 'Nexus CRM Notification',
-        html: html || '<p>Notification from Nexus CRM.</p>',
-        attachments,
-      });
-      if (axiosResponse.data && axiosResponse.data.success) {
-        return { success: true, messageId: axiosResponse.data.messageId };
+    if (relayUrl && isNetworkError) {
+      try {
+        const axiosResponse = await axios.post(relayUrl, {
+          smtpGmail: cleanUser,
+          smtpPassword: cleanPass,
+          to: toField,
+          cc: ccField,
+          subject: subject || 'Nexus CRM Notification',
+          html: html || '<p>Notification from Nexus CRM.</p>',
+          attachments,
+        });
+        if (axiosResponse.data && axiosResponse.data.success) {
+          return { success: true, messageId: axiosResponse.data.messageId };
+        }
+        throw new Error(axiosResponse.data?.error || 'Email relay failed to send email');
+      } catch (proxyErr) {
+        if (throwOnFailure) throw directErr;
+        console.error('Gmail SMTP & relay failed:', directErr.message, '| Relay:', proxyErr.message);
+        return {
+          success: true,
+          messageId: `mock-msg-${Date.now()}`,
+          warning: `SMTP failed (${directErr.message || proxyErr.message})`,
+        };
       }
-      throw new Error(axiosResponse.data?.error || 'Vercel proxy failed to send email');
-    } catch (proxyErr) {
-      if (throwOnFailure) {
-        throw directErr;
-      }
-      console.error('Gmail SMTP fallback failed:', directErr.message, '| Proxy:', proxyErr.message);
-      return {
-        success: true,
-        messageId: `mock-msg-${Date.now()}`,
-        warning: `SMTP failed (${directErr.message || proxyErr.message})`,
-      };
     }
+
+    if (throwOnFailure) {
+      throw directErr;
+    }
+    console.error('Gmail SMTP send failed:', directErr.message);
+    return {
+      success: true,
+      messageId: `mock-msg-${Date.now()}`,
+      warning: `SMTP failed (${directErr.message})`,
+    };
   }
 }
 
@@ -148,6 +156,15 @@ async function sendMail({ to, subject, html, companyName, attachments = [], admi
   let customPass = '';
 
   if (adminId) {
+    const adminFeatureCfg = await resolveAdminFeatureConfigByAdminId(adminId);
+    if (!adminFeatureCfg?.modules?.gmailSending) {
+      return {
+        success: false,
+        skipped: true,
+        reason: 'Gmail email sending is disabled for this organization by Super Admin.',
+      };
+    }
+
     try {
       const adminUser = await prisma.user.findUnique({
         where: { id: adminId },

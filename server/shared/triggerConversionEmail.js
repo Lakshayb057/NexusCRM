@@ -1,5 +1,6 @@
 const { prisma } = require('./db');
 const { sendMail } = require('./mailService');
+const { normalizeFeatureConfig } = require('./adminConfig');
 
 async function triggerConversionEmail(contactId, receiptImageBase64 = null) {
   try {
@@ -23,6 +24,11 @@ async function triggerConversionEmail(contactId, receiptImageBase64 = null) {
     if (!admin || !admin.receiverMail) {
       console.log(`[Email Trigger] Admin ${adminId} has no receiverMail configured`);
       return { success: false, reason: 'Admin has no receiver email configured' };
+    }
+
+    const adminCfg = normalizeFeatureConfig(admin.featureConfig);
+    if (!adminCfg?.modules?.gmailSending) {
+      return { success: false, skipped: true, reason: 'Gmail email sending is disabled for this company by Super Admin' };
     }
 
     const amount = contact.leadAmount || 0;
@@ -109,6 +115,10 @@ async function triggerConversionEmail(contactId, receiptImageBase64 = null) {
       adminId: admin.id,
       attachments
     });
+
+    if (response?.skipped || response?.success === false) {
+      return { success: false, skipped: true, reason: response?.reason || 'Email sending skipped' };
+    }
 
     console.log(`[Email Trigger] Mail sent successfully to ${admin.receiverMail} for contact ${contactId}`);
     return { success: true, messageId: response?.messageId };

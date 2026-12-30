@@ -38,9 +38,13 @@ const PARTIAL_MODULE_PRESET = {
   whatsappTemplates: false,
   whatsappMessaging: true,
   agentWorkflow: true,
+  gmailSending: false,
 };
 
-const FULL_MODULE_PRESET = Object.fromEntries(FEATURE_MODULE_LABELS.map((m) => [m.key, true]));
+const FULL_MODULE_PRESET = {
+  ...Object.fromEntries(FEATURE_MODULE_LABELS.map((m) => [m.key, true])),
+  gmailSending: false,
+};
 
 const Users = () => {
   const { user }   = useAuth();
@@ -89,7 +93,7 @@ const Users = () => {
     const existing = adminUser.featureConfig || {};
     setFeatureForm({
       accessMode: existing.accessMode || 'full',
-      modules: { ...FULL_MODULE_PRESET, ...(existing.modules || {}) },
+      modules: { ...FULL_MODULE_PRESET, gmailSending: false, ...(existing.modules || {}) },
       behavior: {
         callbackPolicy: existing.behavior?.callbackPolicy || 'default',
         appointmentPolicy: existing.behavior?.appointmentPolicy || 'default',
@@ -101,7 +105,7 @@ const Users = () => {
         const fc = res.data.featureConfig;
         setFeatureForm({
           accessMode: fc.accessMode || 'full',
-          modules: { ...FULL_MODULE_PRESET, ...(fc.modules || {}) },
+          modules: { ...FULL_MODULE_PRESET, gmailSending: false, ...(fc.modules || {}) },
           behavior: {
             callbackPolicy: fc.behavior?.callbackPolicy || 'default',
             appointmentPolicy: fc.behavior?.appointmentPolicy || 'default',
@@ -977,6 +981,38 @@ const Users = () => {
                   );
                 })}
               </div>
+            </div>
+
+            <div style={{ padding: 14, borderRadius: 12, background: 'var(--bg-surface-2)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <div>
+                <div style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                  Gmail Email Sending (SMTP &amp; Conversion Receipts)
+                </div>
+                <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                  Off by default. When enabled, this Admin and their Team Leaders / Agents can trigger Gmail SMTP emails.
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(featureForm.modules?.gmailSending)}
+                onClick={() => toggleFeatureModule('gmailSending')}
+                style={{
+                  minWidth: 68,
+                  padding: '6px 12px',
+                  borderRadius: 999,
+                  border: 'none',
+                  fontWeight: 800,
+                  fontSize: '0.75rem',
+                  cursor: 'pointer',
+                  background: featureForm.modules?.gmailSending ? 'var(--success)' : 'var(--border)',
+                  color: featureForm.modules?.gmailSending ? '#ffffff' : 'var(--text-secondary)',
+                  transition: 'all 0.2s ease',
+                  flexShrink: 0,
+                }}
+              >
+                {featureForm.modules?.gmailSending ? 'ON' : 'OFF'}
+              </button>
             </div>
 
             <div style={{ padding: 14, borderRadius: 12, background: 'var(--bg-surface-2)', border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 12 }}>
