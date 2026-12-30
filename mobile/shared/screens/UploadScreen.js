@@ -23,6 +23,7 @@ const UploadScreen = () => {
   const { user } = useAuth();
   const { socket } = useSocket();
   const isAdmin = ['admin', 'superadmin'].includes(user?.role);
+  const isSuperAdmin = user?.role === 'superadmin';
 
   const [agents, setAgents] = useState([]);
   const [batches, setBatches] = useState([]);
@@ -195,7 +196,7 @@ const UploadScreen = () => {
                 <Text style={styles.batchMeta}>{b.contactCount || 0} contacts • {formatDateOnly(b.createdAt)}</Text>
               </View>
               <Badge label={b.status || 'uploaded'} color={COLORS.success} bg={COLORS.successLight} />
-              {isAdmin && (
+              {isSuperAdmin && (
                 <TouchableOpacity onPress={() => handleDeleteBatch(bid)} style={styles.delBtn}>
                   <Trash2 size={16} color={COLORS.danger} />
                 </TouchableOpacity>

@@ -8,6 +8,7 @@ const { normalizePhone } = require('../shared/callbackUtils');
 const { broadcast } = require('../shared/notificationClient');
 const { getISTYmd, parseRemarkDateIST } = require('../shared/timeUtils');
 const { requireFeature } = require('../shared/adminConfig');
+const { invalidateCrmCaches } = require('../shared/redis');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -301,6 +302,7 @@ router.post('/', verify, authorize(['superadmin', 'admin', 'tl', 'agent']), requ
       }
     });
 
+    await invalidateCrmCaches();
     broadcast('batch_uploaded', { batchId, totalUploaded });
     broadcast('dashboard_update');
 
@@ -344,7 +346,44 @@ router.get('/batches', verify, authorize(['superadmin', 'admin', 'tl']), async (
       where, 
       orderBy: { createdAt: 'desc' } 
     });
-    res.json(batches.map(b => ({ ...b, _id: b.id, uploadedAt: b.createdAt })));
+
+    const batchIds = batches.map((b) => b.id);
+    const metaByBatch = {};
+    if (batchIds.length > 0) {
+      const rows = await prisma.$queryRawUnsafe(
+        `SELECT batch_id AS "batchId",
+                COUNT(*)::int AS "liveCount",
+                COUNT(DISTINCT assigned_to)::int AS "agentCount",
+                MIN(assigned_to) AS "singleAgentId"
+         FROM contacts
+         WHERE batch_id = ANY($1::text[]) AND is_deleted = false
+         GROUP BY batch_id`,
+        batchIds
+      );
+      const agentIds = [...new Set(rows.map((r) => r.singleAgentId).filter(Boolean))];
+      const users = agentIds.length > 0
+        ? await prisma.user.findMany({ where: { id: { in: agentIds } }, select: { id: true, name: true, username: true } })
+        : [];
+      const userNameMap = Object.fromEntries(users.map((u) => [u.id, u.name || u.username]));
+
+      for (const r of rows) {
+        metaByBatch[r.batchId] = {
+          liveCount: r.liveCount,
+          agentName: r.agentCount > 1 ? `Multi-Agent (${r.agentCount})` : (userNameMap[r.singleAgentId] || 'Unassigned'),
+        };
+      }
+    }
+
+    res.json(batches.map((b) => {
+      const meta = metaByBatch[b.id];
+      return {
+        ...b,
+        _id: b.id,
+        uploadedAt: b.createdAt,
+        totalContacts: meta ? meta.liveCount : (b.contactCount || 0),
+        agentName: meta ? meta.agentName : '—',
+      };
+    }));
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch batches' });
   }

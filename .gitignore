@@ -99,6 +99,9 @@ temp/
 # Scratch scripts
 scratch/
 
+# Private keys
+*.pem
+
 # Local Git remote credentials config scripts
 gitinit.bat
 gitinit.sh

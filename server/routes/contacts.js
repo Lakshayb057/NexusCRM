@@ -1518,24 +1518,50 @@ router.post('/export-delete-pending', verify, authorize(['superadmin', 'admin'])
   }
 });
 
-router.delete('/batch/:batchId', verify, authorize(['superadmin', 'admin']), async (req, res) => {
+async function deleteBatchesAndRelatedData(batchIds = []) {
+  const cleanIds = [...new Set((batchIds || []).map((id) => String(id || '').trim()).filter(Boolean))];
+  if (cleanIds.length === 0) return { deletedContacts: 0, deletedBatches: 0 };
+
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(
+      `DELETE FROM "call_logs" WHERE "contact_id" IN (SELECT "_id" FROM "contacts" WHERE "batch_id" = ANY($1::text[]))`,
+      cleanIds
+    );
+    await tx.$executeRawUnsafe(
+      `DELETE FROM "leads" WHERE "batch_id" = ANY($1::text[]) OR "contact_id" IN (SELECT "_id" FROM "contacts" WHERE "batch_id" = ANY($1::text[]))`,
+      cleanIds
+    );
+    await tx.$executeRawUnsafe(
+      `DELETE FROM "appointments" WHERE "batch_id" = ANY($1::text[]) OR "contact_id" IN (SELECT "_id" FROM "contacts" WHERE "batch_id" = ANY($1::text[]))`,
+      cleanIds
+    );
+    await tx.$executeRawUnsafe(
+      `DELETE FROM "callbacks" WHERE "batch_id" = ANY($1::text[]) OR "contact_id" IN (SELECT "_id" FROM "contacts" WHERE "batch_id" = ANY($1::text[]))`,
+      cleanIds
+    );
+    const deletedContacts = await tx.$executeRawUnsafe(
+      `DELETE FROM "contacts" WHERE "batch_id" = ANY($1::text[])`,
+      cleanIds
+    );
+    const deletedBatches = await tx.$executeRawUnsafe(
+      `DELETE FROM "batches" WHERE "_id" = ANY($1::text[])`,
+      cleanIds
+    );
+    return { deletedContacts, deletedBatches };
+  }, { maxWait: 10000, timeout: 60000 });
+}
+
+router.delete('/batch/:batchId', verify, authorize(['superadmin']), async (req, res) => {
   try {
-    const contactWhere = { batchId: req.params.batchId };
-    const batchWhere = { id: req.params.batchId };
-    if (req.user.role === 'admin') {
-      const adminId = req.user._id || req.user.id;
-      contactWhere.adminId = adminId;
-      batchWhere.adminId = adminId;
-    }
-    await Promise.all([
-      prisma.contact.deleteMany({ where: contactWhere }),
-      prisma.batch.deleteMany({ where: batchWhere }),
-    ]);
+    const result = await deleteBatchesAndRelatedData([req.params.batchId]);
     await invalidateCrmCaches();
     broadcast('contacts_updated');
     broadcast('dashboard_update');
-    res.json({ success: true });
-  } catch (err) { res.status(500).json({ error: 'Server error' }); }
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('Delete batch error:', err);
+    res.status(500).json({ error: 'Failed to delete batch and associated data' });
+  }
 });
 
 router.post('/bulk-delete', verify, authorize(['superadmin', 'admin']), async (req, res) => {
@@ -1590,26 +1616,19 @@ router.delete('/:id', verify, authorize(['superadmin', 'admin']), async (req, re
   } catch (err) { res.status(500).json({ error: 'Server error' }); }
 });
 
-router.post('/bulk-delete-batches', verify, authorize(['superadmin', 'admin']), async (req, res) => {
+router.post('/bulk-delete-batches', verify, authorize(['superadmin']), async (req, res) => {
   try {
     const { batchIds } = req.body;
     if (!batchIds || !batchIds.length) return res.status(400).json({ error: 'No batch IDs provided' });
-    const contactWhere = { batchId: { in: batchIds } };
-    const batchWhere = { id: { in: batchIds } };
-    if (req.user.role === 'admin') {
-      const adminId = req.user._id || req.user.id;
-      contactWhere.adminId = adminId;
-      batchWhere.adminId = adminId;
-    }
-    await Promise.all([
-      prisma.contact.deleteMany({ where: contactWhere }),
-      prisma.batch.deleteMany({ where: batchWhere })
-    ]);
+    const result = await deleteBatchesAndRelatedData(batchIds);
     await invalidateCrmCaches();
     broadcast('contacts_updated');
     broadcast('dashboard_update');
-    res.json({ success: true });
-  } catch (err) { res.status(500).json({ error: 'Server error' }); }
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('Bulk delete batches error:', err);
+    res.status(500).json({ error: 'Failed to bulk delete batches and associated data' });
+  }
 });
 
 router.get('/:id', verify, authorize(['superadmin', 'agent', 'tl', 'admin']), async (req, res) => {

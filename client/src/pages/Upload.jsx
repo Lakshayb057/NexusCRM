@@ -25,6 +25,8 @@ const Upload = () => {
   const [targetAgentId,  setTargetAgentId]  = useState('');
   const [selectedBatchIds, setSelectedBatchIds] = useState([]);
   const [uploadResult, setUploadResult] = useState(null);
+  const [deletingBatchId, setDeletingBatchId] = useState(null);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const fileInputRef = useRef(null);
 
   const fetchData = React.useCallback(async () => {
@@ -117,26 +119,36 @@ const Upload = () => {
     }
   };
 
-  const handleDeleteBatch = async (batchId) => {
-    if (!window.confirm('Delete this batch and ALL its contacts? This cannot be undone.')) return;
+  const handleDeleteBatch = async (batch) => {
+    if (user?.role !== 'superadmin') return;
+    const batchId = batch._id;
+    const label = batch.name || batchId;
+    if (!window.confirm(`Delete batch "${label}" and ALL contacts, leads, appointments, callbacks, and call logs uploaded in it? This cannot be undone.`)) return;
+    setDeletingBatchId(batchId);
     try {
       await api.delete(`/contacts/batch/${batchId}`);
       setSelectedBatchIds(prev => prev.filter(id => id !== batchId));
-      fetchData();
+      await fetchData();
     } catch (err) {
       alert(err.response?.data?.error || 'Delete failed');
+    } finally {
+      setDeletingBatchId(null);
     }
   };
 
   const handleBulkDeleteBatches = async () => {
-    if (!window.confirm(`Delete ${selectedBatchIds.length} selected batches and ALL their contacts?`)) return;
+    if (user?.role !== 'superadmin' || selectedBatchIds.length === 0) return;
+    if (!window.confirm(`Delete ${selectedBatchIds.length} selected batches and ALL their contacts, leads, appointments, callbacks, and call logs? This cannot be undone.`)) return;
+    setIsBulkDeleting(true);
     try {
       await api.post('/contacts/bulk-delete-batches', { batchIds: selectedBatchIds });
       setSelectedBatchIds([]);
-      fetchData();
-      alert('Selected batches deleted successfully!');
+      await fetchData();
+      alert('Selected batches and all associated data deleted successfully!');
     } catch (err) {
-      alert('Bulk delete failed');
+      alert(err.response?.data?.error || 'Bulk delete failed');
+    } finally {
+      setIsBulkDeleting(false);
     }
   };
 
@@ -336,15 +348,15 @@ const Upload = () => {
               )}
             </div>
             
-            {user?.role === 'admin' && batches.length > 0 && (
+            {user?.role === 'superadmin' && batches.length > 0 && (
               <div style={{ display: 'flex', gap: 10 }}>
-                <button className="btn btn-outline" onClick={toggleSelectAllBatches} style={{ fontSize: '0.75rem', padding: '6px 12px' }}>
+                <button className="btn btn-outline" onClick={toggleSelectAllBatches} disabled={isBulkDeleting} style={{ fontSize: '0.75rem', padding: '6px 12px' }}>
                   {selectedBatchIds.length === batches.length ? <CheckSquare size={14} /> : <Square size={14} />}
                   {selectedBatchIds.length === batches.length ? 'Deselect All' : 'Select All'}
                 </button>
                 {selectedBatchIds.length > 0 && (
-                  <button className="btn btn-danger" onClick={handleBulkDeleteBatches} style={{ fontSize: '0.75rem', padding: '6px 12px', boxShadow: '0 4px 12px rgba(239,68,68,0.2)' }}>
-                    <Trash2 size={14} /> Delete ({selectedBatchIds.length})
+                  <button className="btn btn-danger" onClick={handleBulkDeleteBatches} disabled={isBulkDeleting} style={{ fontSize: '0.75rem', padding: '6px 12px', boxShadow: '0 4px 12px rgba(239,68,68,0.2)' }}>
+                    <Trash2 size={14} /> {isBulkDeleting ? 'Deleting...' : `Delete (${selectedBatchIds.length})`}
                   </button>
                 )}
               </div>
@@ -354,19 +366,19 @@ const Upload = () => {
             <table className="crm-table upload-history-table">
               <thead>
                 <tr>
-                  {user?.role === 'admin' && <th style={{ width: 40 }}></th>}
+                  {user?.role === 'superadmin' && <th style={{ width: 40 }}></th>}
                   <th>Batch</th>
                   <th>Agent</th>
                   <th>Records</th>
                   <th>Date</th>
-                  {['admin', 'tl'].includes(user?.role) && <th style={{ textAlign: 'right' }}>Actions</th>}
+                  {['superadmin', 'tl'].includes(user?.role) && <th style={{ textAlign: 'right' }}>Actions</th>}
                 </tr>
               </thead>
               <tbody>
                 {loading && batches.length === 0 ? (
                   Array.from({ length: 5 }).map((_, rIdx) => (
                     <tr key={rIdx}>
-                      {user?.role === 'admin' && (
+                      {user?.role === 'superadmin' && (
                         <td><div className="skeleton" style={{ width: 16, height: 16, borderRadius: 4 }} /></td>
                       )}
                       <td>
@@ -379,7 +391,7 @@ const Upload = () => {
                         <div className="skeleton" style={{ height: 13, width: 82, marginBottom: 5 }} />
                         <div className="skeleton" style={{ height: 10, width: 64 }} />
                       </td>
-                      {['admin', 'tl'].includes(user?.role) && (
+                      {['superadmin', 'tl'].includes(user?.role) && (
                         <td style={{ textAlign: 'right' }}>
                           <div className="skeleton" style={{ width: 32, height: 32, borderRadius: 8, marginLeft: 'auto' }} />
                         </td>
@@ -390,12 +402,13 @@ const Upload = () => {
                   <tr><td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>No uploads yet</td></tr>
                 ) : batches.map(b => (
                   <tr key={b._id} className={selectedBatchIds.includes(b._id) ? 'selected-row' : ''}>
-                    {user?.role === 'admin' && (
+                    {user?.role === 'superadmin' && (
                       <td>
                         <input 
                           type="checkbox" 
                           checked={selectedBatchIds.includes(b._id)} 
                           onChange={() => toggleSelectBatch(b._id)}
+                          disabled={isBulkDeleting || deletingBatchId === b._id}
                           style={{ width: 16, height: 16, cursor: 'pointer', accentColor: 'var(--primary)' }}
                         />
                       </td>
@@ -404,13 +417,13 @@ const Upload = () => {
                       <div style={{ fontWeight: 700, fontSize: '0.875rem' }}>{b.name}</div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{b.fileName}</div>
                     </td>
-                    <td><span className="badge badge-success">{b.agentName}</span></td>
-                    <td style={{ fontWeight: 700 }}>{b.totalContacts}</td>
+                    <td><span className="badge badge-success">{b.agentName || '—'}</span></td>
+                    <td style={{ fontWeight: 700 }}>{b.totalContacts ?? b.contactCount ?? 0}</td>
                     <td>
                       <div style={{ fontSize: '0.875rem' }}>{formatDateOnlyIST(b.uploadedAt)}</div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{formatTimeOnlyIST(b.uploadedAt, { second: undefined })}</div>
                     </td>
-                    {['admin', 'tl'].includes(user?.role) && (
+                    {['superadmin', 'tl'].includes(user?.role) && (
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                           {user.role === 'tl' && (
@@ -418,9 +431,14 @@ const Upload = () => {
                               <Share2 size={15} />
                             </button>
                           )}
-                          {user.role === 'admin' && (
-                            <button className="btn btn-ghost btn-icon" title="Delete" onClick={() => handleDeleteBatch(b._id)}>
-                              <Trash2 size={15} style={{ color: 'var(--danger)' }} />
+                          {user.role === 'superadmin' && (
+                            <button
+                              className="btn btn-ghost btn-icon"
+                              title="Delete batch and all its data"
+                              disabled={deletingBatchId === b._id || isBulkDeleting}
+                              onClick={() => handleDeleteBatch(b)}
+                            >
+                              <Trash2 size={15} style={{ color: 'var(--danger)', opacity: deletingBatchId === b._id ? 0.45 : 1 }} />
                             </button>
                           )}
                         </div>
